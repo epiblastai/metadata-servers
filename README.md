@@ -23,14 +23,28 @@ uv run modal run -m metadata_servers.bowtie.app::cli \
 uv run modal deploy -m metadata_servers.bowtie.app
 ```
 
-The endpoint needs a Modal proxy token (`modal workspace proxy-tokens`):
+### Mapping with curl
+
+The endpoint needs a Modal proxy token. Create one with
+`uv run modal workspace proxy-tokens create`; the secret is shown only once.
 
 ```bash
-curl -L -X POST "$URL" \
-    -H "Modal-Key: $TOKEN_ID" -H "Modal-Secret: $TOKEN_SECRET" \
-    -H "Content-Type: application/json" \
-    -d '{"sequences": "GACCGGAACGATCTCGCGTA,GGCACTGCGGCTGGAGGTGG", "organism": "human", "assembly": "hg19"}'
+URL=https://conradry--bowtie-mapping-map-sequences.us-east.modal.run
+export MODAL_KEY=wk-... MODAL_SECRET=ws-...
+
+curl -sS --fail-with-body -L "$URL" \
+    -H "Modal-Key: $MODAL_KEY" -H "Modal-Secret: $MODAL_SECRET" \
+    --json '{"sequences": "GACCGGAACGATCTCGCGTA,GGCACTGCGGCTGGAGGTGG", "organism": "human", "assembly": "hg19"}'
+
+# Map a file of sequences, using jq to build the request
+jq -Rs '{sequences: ., organism: "human", assembly: "hg19"}' guides.txt |
+    curl -sS --fail-with-body -L "$URL" \
+        -H "Modal-Key: $MODAL_KEY" -H "Modal-Secret: $MODAL_SECRET" \
+        --json @- -o hits.csv
 ```
+
+Keep `-L` and do not add `-X POST`: Modal answers requests that run past 150
+seconds with a redirect that has to be followed with GET.
 
 ### Options
 
