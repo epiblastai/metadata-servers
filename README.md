@@ -31,7 +31,7 @@ The endpoint needs a Modal proxy token. Create one with
 `uv run modal workspace proxy-tokens create`; the secret is shown only once.
 
 ```bash
-URL=https://conradry--bowtie-mapping-map-sequences.us-east.modal.run
+URL=https://<workspace>--bowtie-mapping-map-sequences.modal.run  # printed by `modal deploy`
 export MODAL_KEY=wk-... MODAL_SECRET=ws-...
 
 curl -sS --fail-with-body -L "$URL" \
