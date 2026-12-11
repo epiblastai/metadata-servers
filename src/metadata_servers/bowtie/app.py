@@ -1,6 +1,6 @@
 """Modal app that maps short DNA sequences (e.g. guide RNAs) to a genome.
 
-Build the indexes once:
+Build the indexes and gene annotations once:
     modal run -m metadata_servers.bowtie.app::build_all
 Map sequences from the command line:
     modal run -m metadata_servers.bowtie.app::cli --input guides.txt --organism human
@@ -8,6 +8,7 @@ Deploy the web endpoint:
     modal deploy -m metadata_servers.bowtie.app
 """
 
+import gzip
 import json
 import shutil
 import subprocess
@@ -17,6 +18,7 @@ from pathlib import Path
 
 import modal
 
+from .annotation import Annotation, Feature, annotate, read_gtf, to_lines
 from .assemblies import ASSEMBLIES, LATEST, resolve_assembly
 from .mapping import (
     Hit,
@@ -34,6 +36,8 @@ app = modal.App("bowtie-mapping")
 GENOMES = Path("/genomes")
 # Any Volume file counts as missing until this marker, written last, exists.
 DONE = "done.json"
+# Kept apart from the indexes so that either can be rebuilt without the other.
+ANNOTATIONS = GENOMES / "annotation"
 MAPPING_CPUS = 4
 MAX_SEQUENCES = 200_000
 MAX_HITS_LIMIT = 10_000
@@ -107,6 +111,54 @@ def build_index(assembly: str, force: bool = False) -> str:
     return f"{assembly}: built in {info['seconds']}s"
 
 
+@app.function(
+    image=image,
+    volumes={str(GENOMES): volume},
+    memory=8 * 1024,
+    timeout=60 * 60,
+)
+def build_annotation(assembly: str, force: bool = False) -> str:
+    """Download a GTF and write tabix-indexed gene tables to the Volume."""
+    import pysam
+
+    spec = ASSEMBLIES[assembly]
+    assert spec.gtf_url is not None
+    out = ANNOTATIONS / assembly
+    if (out / DONE).exists() and not force:
+        return f"{assembly} annotation: already built"
+    if out.exists():
+        shutil.rmtree(out)
+        volume.commit()
+
+    started = time.time()
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        gz = work / "annotation.gtf.gz"
+        _download(spec.gtf_url, gz)
+        with gzip.open(gz, "rt") as f:
+            tables = dict(zip(("features", "tss"), read_gtf(f), strict=True))
+        gz.unlink()
+        for name, rows in tables.items():
+            bed = work / f"{name}.bed"
+            with bed.open("w") as f:
+                f.writelines(to_lines(rows))
+            # Compresses to .bed.gz, removes the original and writes a .tbi.
+            pysam.tabix_index(str(bed), preset="bed", force=True)
+        out.mkdir(parents=True)
+        for path in work.iterdir():
+            shutil.copyfile(path, out / path.name)
+    volume.commit()
+    info = {
+        "assembly": assembly,
+        "gtf_url": spec.gtf_url,
+        "rows": {name: len(rows) for name, rows in tables.items()},
+        "seconds": round(time.time() - started),
+    }
+    (out / DONE).write_text(json.dumps(info))
+    volume.commit()
+    return f"{assembly} annotation: built in {info['seconds']}s"
+
+
 @app.cls(
     image=image,
     volumes={str(GENOMES): volume.with_mount_options(read_only=True)},
@@ -133,6 +185,9 @@ class Mapper:
         for name in {self.assembly, self.latest}:
             if not (GENOMES / name / DONE).exists():
                 raise RuntimeError(f"No index for {name}: run build_all first")
+        annotation = ANNOTATIONS / self.latest
+        if not (annotation / DONE).exists():
+            raise RuntimeError(f"No annotation for {self.latest}: run build_all first")
 
         source = GENOMES / self.assembly
         # bowtie memory-maps the index, which wants a local disk. The .rev files
@@ -140,6 +195,16 @@ class Mapper:
         self.index_dir = Path(tempfile.mkdtemp())
         for path in source.glob("index.*"):
             shutil.copyfile(path, self.index_dir / path.name)
+        # The gene tables are small, and local reads keep lookups fast.
+        self.tables = {}
+        for name in ("features", "tss"):
+            for suffix in (".bed.gz", ".bed.gz.tbi"):
+                shutil.copyfile(
+                    annotation / (name + suffix), self.index_dir / (name + suffix)
+                )
+            self.tables[name] = pysam.TabixFile(
+                str(self.index_dir / f"{name}.bed.gz"), parser=pysam.asTuple()
+            )
 
         self.liftover = self.latest_fasta = None
         self.to_chain: dict[str, str] = {}
@@ -178,6 +243,22 @@ class Mapper:
         if chrom not in self.latest_fasta.references:
             return None
         return self.latest_fasta.fetch(chrom, start, end)
+
+    def _lookup(self, table: str, chrom: str, start: int, end: int) -> list[Feature]:
+        tabix = self.tables[table]
+        # Scaffolds without any gene are absent from the table.
+        if chrom not in tabix.contigs:
+            return []
+        return [Feature.from_fields(row) for row in tabix.fetch(chrom, start, end)]
+
+    def _annotate(self, hit: Hit) -> Annotation:
+        return annotate(
+            hit.chrom,
+            hit.start,
+            hit.end,
+            lambda *region: self._lookup("features", *region),
+            lambda *region: self._lookup("tss", *region),
+        )
 
     def _run_bowtie(
         self, queries: dict[int, str], mismatches: int, max_hits: int
@@ -236,6 +317,7 @@ class Mapper:
             max_hits,
             lift,
             trimmed,
+            self._annotate,
         )
         return to_csv(rows)
 
@@ -299,6 +381,10 @@ def map_sequences(body: dict):
 
 @app.local_entrypoint()
 def build_all(force: bool = False):
+    # The annotations take a few minutes, so they go first.
+    annotated = [(name, force) for name, spec in ASSEMBLIES.items() if spec.gtf_url]
+    for message in build_annotation.starmap(annotated, order_outputs=False):
+        print(message)
     args = [(name, force) for name in ASSEMBLIES]
     for message in build_index.starmap(args, order_outputs=False):
         print(message)

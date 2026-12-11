@@ -6,6 +6,8 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, fields
 
+from .annotation import Annotation
+
 MIN_LENGTH = 15
 MAX_LENGTH = 100
 
@@ -52,6 +54,18 @@ class Row:
     latest_start: int | None = None
     latest_end: int | None = None
     latest_strand: str = ""
+    # Annotation of the latest_* position. Lists are joined with ";" and the
+    # gene_* columns run in parallel, one entry per overlapping gene.
+    gene_ids: str = ""
+    gene_names: str = ""
+    gene_types: str = ""
+    gene_features: str = ""  # per gene: CDS, exon or intron
+    canonical_exons: str = ""  # per gene: exon number in its canonical transcript
+    promoter_gene_ids: str = ""
+    promoter_gene_names: str = ""
+    nearest_tss_gene_id: str = ""
+    nearest_tss_gene_name: str = ""
+    nearest_tss_distance: int | None = None  # negative is upstream of the TSS
 
 
 def contig_key(name: str) -> str | None:
@@ -178,6 +192,7 @@ def build_rows(
     max_hits: int,
     lift: Callable[[Hit, str], tuple[str, Hit | None]] | None,
     trimmed: set[int] | None = None,
+    annotate: Callable[[Hit], Annotation] | None = None,
 ) -> list[Row]:
     """Combine queries and hits, so that every query yields at least one row.
 
@@ -185,7 +200,8 @@ def build_rows(
     list than max_hits shows there were more. `lift` is None when `assembly` is
     already the latest, in which case the latest_* columns repeat the mapping.
     `trimmed` holds the ids of queries whose hits came from a retry without the
-    first base; their rows report the trimmed sequence and length.
+    first base; their rows report the trimmed sequence and length. `annotate`
+    describes the genes at a position in the latest assembly.
     """
     trimmed = trimmed or set()
     rows = []
@@ -226,8 +242,15 @@ def build_rows(
                 row.latest_start = latest.start + 1
                 row.latest_end = latest.end
                 row.latest_strand = latest.strand
+                if annotate is not None:
+                    _add_annotation(row, annotate(latest))
             rows.append(row)
     return rows
+
+
+def _add_annotation(row: Row, found: Annotation) -> None:
+    for name, value in asdict(found).items():
+        setattr(row, name, ";".join(value) if isinstance(value, list) else value)
 
 
 def to_csv(rows: list[Row]) -> str:
