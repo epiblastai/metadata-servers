@@ -4,7 +4,8 @@ Definitions and code for Modal servers that accelerate data curation tasks
 ## Bowtie mapping server
 
 Maps short DNA sequences, such as 20-26 bp guide RNAs, to the human or mouse
-genome with bowtie 1 and returns a CSV. Exact matches only by default.
+genome with bowtie 1 and returns a CSV, with the genes at each hit. Exact
+matches only by default.
 
 | Organism | Latest build | Previous build (lifted to latest) |
 |---|---|---|
@@ -12,7 +13,8 @@ genome with bowtie 1 and returns a CSV. Exact matches only by default.
 | mouse | GRCm39 (mm39) | GRCm38 (mm10) |
 
 ```bash
-# Once: build the indexes into the `bowtie-genomes` Modal Volume (~40 min each)
+# Once: build the indexes (~40 min each) and gene annotations (a few minutes)
+# into the `bowtie-genomes` Modal Volume. Anything already built is skipped.
 uv run modal run --detach -m metadata_servers.bowtie.app::build_all
 
 # Map a file of newline- or comma-separated sequences
@@ -84,6 +86,27 @@ The `latest_*` columns give the position in the organism's latest build, and
 - `failed` — the chain file covers the contig but not this position.
 - `no_chain` — no chain for this contig at all.
 - empty — the sequences already came from the latest build.
+
+### Gene annotation
+
+Each hit is annotated at its `latest_*` position, from the GENCODE release
+that matches the latest build's FASTA (the Ensembl gene set). Rows without a
+`latest_*` position have no annotation. Lists are joined with `;`.
+
+| Column | Meaning |
+|---|---|
+| `gene_ids`, `gene_names`, `gene_types` | Genes the hit overlaps, on either strand. Ensembl ids without version |
+| `gene_features` | Per gene: `CDS`, `exon` (UTR or non-coding exon) or `intron`, the first that any of the gene's transcripts supports |
+| `canonical_exons` | Per gene: the exon number in its Ensembl canonical transcript, empty if the hit is outside that transcript's exons |
+| `promoter_gene_ids`, `promoter_gene_names` | Genes with the hit at most 1,000 bases upstream or 500 bases downstream of their TSS, nearest first |
+| `nearest_tss_gene_id`, `nearest_tss_gene_name` | The gene with the closest TSS, within 1 Mb |
+| `nearest_tss_distance` | Bases from that TSS to the hit: negative upstream of the TSS, positive downstream, 0 on it |
+
+The `gene_*` columns run in parallel: `gene_names` of `WRAP53;TP53` with
+`gene_features` of `exon;intron` means an exon of WRAP53 inside an intron of
+TP53. A gene's TSS is the start of its Ensembl canonical transcript, so a guide
+aimed at an alternative promoter shows up by its distance rather than in the
+`promoter_*` columns.
 
 ### Notes
 

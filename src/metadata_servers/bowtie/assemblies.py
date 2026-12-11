@@ -20,6 +20,10 @@ class Assembly:
     # Chain file that lifts this assembly to the organism's latest one. None if
     # this already is the latest.
     chain_url: str | None = None
+    # Gene annotation, from the same release as the FASTA so contig names
+    # agree. Only the latest assemblies have one: hits are annotated at their
+    # position in the latest build.
+    gtf_url: str | None = None
 
 
 ASSEMBLIES = {
@@ -30,6 +34,7 @@ ASSEMBLIES = {
             "hg38",
             "human",
             f"{_GENCODE}/Gencode_human/release_50/GRCh38.primary_assembly.genome.fa.gz",
+            gtf_url=f"{_GENCODE}/Gencode_human/release_50/gencode.v50.primary_assembly.annotation.gtf.gz",
         ),
         Assembly(
             "GRCh37",
@@ -43,6 +48,7 @@ ASSEMBLIES = {
             "mm39",
             "mouse",
             f"{_GENCODE}/Gencode_mouse/release_M39/GRCm39.primary_assembly.genome.fa.gz",
+            gtf_url=f"{_GENCODE}/Gencode_mouse/release_M39/gencode.vM39.primary_assembly.annotation.gtf.gz",
         ),
         Assembly(
             "GRCm38",
