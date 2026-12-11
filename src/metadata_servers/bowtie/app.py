@@ -114,9 +114,12 @@ def build_index(assembly: str, force: bool = False) -> str:
     memory=12 * 1024,
     timeout=20 * 60,
     scaledown_window=5 * 60,
+    # Requests for the same assembly queue rather than start another machine,
+    # which would have to copy the index again.
+    max_containers=1,
 )
 class Mapper:
-    """Maps against one assembly; Modal keeps a container pool per assembly."""
+    """Maps against one assembly; Modal runs one container per assembly."""
 
     assembly: str = modal.parameter()
 
@@ -261,7 +264,9 @@ def run_mapping(
     )
 
 
+# Requests mostly just wait for Mapper, so many can share a container.
 @app.function(image=image, timeout=20 * 60)
+@modal.concurrent(max_inputs=20)
 @modal.fastapi_endpoint(method="POST", requires_proxy_auth=True)
 def map_sequences(body: dict):
     """POST {"sequences", "organism", "assembly"?, "mismatches"?, "max_hits"?}."""
