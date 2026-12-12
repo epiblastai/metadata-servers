@@ -324,9 +324,9 @@ guide_pipeline: ResolverPipeline[GuideRnaResolution] = ResolverPipeline(
 def backends() -> list[Backend]:
     """Entry point for the ``polycomb.backends`` group."""
     return [
-        Backend(
-            tool=TOOL,
-            pipeline=guide_pipeline,
+        Backend.from_pipeline(
+            TOOL,
+            guide_pipeline,
             description=(
                 "bowtie mapping server on Modal: exact (or up to 3-mismatch) bowtie "
                 "alignment, liftover to the latest build, GENCODE gene annotation."
