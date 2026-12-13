@@ -8,6 +8,27 @@ dependencies = [
     "modal>=1.7.0",
 ]
 
+[project.optional-dependencies]
+# Building the gene and protein reference tables (metadata_servers.reference_tables)
+# outside Modal.
+reference-tables = [
+    "lancedb>=0.42",
+    "polars>=1.38",
+    "pyarrow>=23",
+    "requests",
+]
+# The polycomb backend plugin. The Modal servers do not need it.
+polycomb = [
+    "polycomb",
+    "metadata-servers[reference-tables]",
+]
+
+[project.entry-points."polycomb.backends"]
+reference_tables = "metadata_servers.reference_tables.plugin:backends"
+
+[tool.uv.sources]
+polycomb = { path = "../homeobox/packages/polycomb", editable = true }
+
 [build-system]
 requires = ["uv_build>=0.13.13,<0.14.0"]
 build-backend = "uv_build"
