@@ -41,7 +41,7 @@ secret = modal.Secret.from_name(
     schedule=modal.Cron("0 6 * * 1"),
     # One writer at a time: LanceDB on S3-compatible stores has no commit lock.
     max_containers=1,
-    retries=modal.Retries(max_retries=2, initial_delay=300.0),
+    retries=modal.Retries(max_retries=2, initial_delay=60.0),
 )
 def update(force: bool = False, ensembl_release: int | None = None) -> str:
     from .build import update as update_tables
