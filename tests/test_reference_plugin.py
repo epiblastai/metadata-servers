@@ -2,7 +2,6 @@ import pytest
 
 pytest.importorskip("polycomb")
 
-from polycomb.metadata_table import configure_reference_db
 from polycomb.resolvers.backends import get_backend
 from polycomb.types import ResolutionReport
 
@@ -10,11 +9,12 @@ from metadata_servers.reference_tables import build, plugin
 
 
 @pytest.fixture
-def reference_db(tmp_path, make_snapshot):
-    """A reference DB holding the fixture snapshot, configured for polycomb."""
+def reference_db(tmp_path, make_snapshot, monkeypatch):
+    """A reference DB holding the fixture snapshot, set in the environment."""
     uri = str(tmp_path / "db")
     build.write(build.connect(uri), make_snapshot(), log=lambda _: None)
-    configure_reference_db(uri)
+    monkeypatch.setenv(plugin.URI_VAR, uri)
+    monkeypatch.delenv(plugin.STORAGE_OPTIONS_VAR, raising=False)
     return uri
 
 
@@ -24,6 +24,12 @@ def resolve_gene(value, **kwargs):
 
 def resolve_protein(value, **kwargs):
     return plugin.resolve_proteins([value], **kwargs).results[0]
+
+
+def test_missing_uri_is_an_error(monkeypatch):
+    monkeypatch.delenv(plugin.URI_VAR, raising=False)
+    with pytest.raises(RuntimeError, match=plugin.URI_VAR):
+        resolve_gene("TP53", organism="human")
 
 
 def test_backends_are_registered():

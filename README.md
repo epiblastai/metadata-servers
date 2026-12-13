@@ -198,11 +198,13 @@ uv run modal secret create reference-tables-r2 \
 ### polycomb backends
 
 Installing this package with the `polycomb` extra registers backends for
-`resolve_genes` and `resolve_proteins`. They read the tables from polycomb's
-reference DB, so point `polycomb setup` at the same URI, with read-only keys:
+`resolve_genes` and `resolve_proteins`. They read the tables from the URI in
+the environment, not from polycomb's configuration. Use the same variable names
+as the Modal secret, with read-only keys:
 
 ```bash
-polycomb setup --db-path s3://<bucket>/<path> --storage-options-json '{...}'
+export REFERENCE_DB_URI=s3://<bucket>/<path>
+export REFERENCE_DB_STORAGE_OPTIONS='{"aws_access_key_id": "...", "aws_secret_access_key": "...", "aws_endpoint": "https://<account>.r2.cloudflarestorage.com", "aws_region": "auto"}'
 ```
 
 Other organisms go to polycomb's built-in backends. Pass
