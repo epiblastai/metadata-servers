@@ -17,13 +17,15 @@ reference-tables = [
     "pyarrow>=23",
     "requests",
 ]
-# The polycomb backend plugin. The Modal servers do not need it.
+# The polycomb backend plugins. The Modal servers do not need them.
 polycomb = [
     "polycomb",
+    "requests",
     "metadata-servers[reference-tables]",
 ]
 
 [project.entry-points."polycomb.backends"]
+bowtie = "metadata_servers.polycomb_plugin:backends"
 reference_tables = "metadata_servers.reference_tables.plugin:backends"
 
 [tool.uv.sources]

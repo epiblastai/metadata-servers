@@ -7,7 +7,7 @@ Needs a Modal secret named ``reference-tables-r2`` with:
 
 - ``REFERENCE_DB_URI``: where to write, e.g. ``s3://<bucket>/reference_db``.
 - ``REFERENCE_DB_STORAGE_OPTIONS``: JSON object-store options with write
-  access, in the form ``polycomb setup --storage-options-json`` takes.
+  access. The polycomb backends read the same two variables, with read-only keys.
 
 Build now (skipped if already up to date, unless --force):
     modal run -m metadata_servers.reference_tables.app [--force] [--ensembl-release 116]

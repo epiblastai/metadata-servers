@@ -122,6 +122,39 @@ aimed at an alternative promoter shows up by its distance rather than in the
   (`GL000192.1`) while UCSC chain files spell the same scaffold
   `chr1_gl000192_random`; the server reconciles the two so scaffold hits lift.
 
+### polycomb backend
+
+`metadata_servers.polycomb_plugin` makes this server the backend for polycomb's
+`resolve_guide_sequences`, in place of its built-in BLAT + Ensembl resolver.
+Installing this package into the environment that runs polycomb registers it
+through the `polycomb.backends` entry point:
+
+```bash
+# From the homeobox checkout. `uv run` keeps it; a plain `uv sync` removes it.
+uv pip install --python .venv/bin/python -e ~/metadata-servers
+
+export MODAL_KEY=wk-... MODAL_SECRET=ws-...
+# Optional: otherwise looked up from the deployed app with Modal credentials
+export BOWTIE_MAPPING_URL=https://<workspace>--bowtie-mapping-map-sequences.modal.run
+```
+
+```python
+from polycomb import resolve_guide_sequences
+
+report = resolve_guide_sequences(guides, organism="human", assembly="hg19",
+                                 trim_appended_g=True)
+```
+
+Coordinates are reported in the latest build. The intended gene is the
+nearest gene whose promoter holds the hit, else the overlapping gene (CDS,
+then exon, then intron; protein-coding first). Confidence is divided by the
+number of hits. Unmapped, invalid and unliftable guides are unresolved, with
+`source` saying why (`bowtie_unmapped`, `bowtie_invalid`,
+`bowtie_liftover_failed`, ...).
+
+Tests: `uv sync --extra polycomb && uv run pytest`; add `BOWTIE_LIVE=1` with a
+proxy token to call the deployed endpoint.
+
 ## Gene and protein reference tables
 
 LanceDB tables that resolve human and mouse gene and protein names offline, in
@@ -165,11 +198,13 @@ uv run modal secret create reference-tables-r2 \
 ### polycomb backends
 
 Installing this package with the `polycomb` extra registers backends for
-`resolve_genes` and `resolve_proteins`. They read the tables from polycomb's
-reference DB, so point `polycomb setup` at the same URI, with read-only keys:
+`resolve_genes` and `resolve_proteins`. They read the tables from the URI in
+the environment, not from polycomb's configuration. Use the same variable names
+as the Modal secret, with read-only keys:
 
 ```bash
-polycomb setup --db-path s3://<bucket>/<path> --storage-options-json '{...}'
+export REFERENCE_DB_URI=s3://<bucket>/<path>
+export REFERENCE_DB_STORAGE_OPTIONS='{"aws_access_key_id": "...", "aws_secret_access_key": "...", "aws_endpoint": "https://<account>.r2.cloudflarestorage.com", "aws_region": "auto"}'
 ```
 
 Other organisms go to polycomb's built-in backends. Pass

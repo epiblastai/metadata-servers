@@ -5,9 +5,14 @@ through the ``polycomb.backends`` entry point. They replace polycomb's built-in
 ``resolve_genes`` and ``resolve_proteins`` for human and mouse, and hand any
 other organism to the built-in backend.
 
-The tables are read from polycomb's reference DB, so its location and
-credentials are whatever ``polycomb setup`` configured (``~/.polycomb/config.json``)
-or ``polycomb.metadata_table.configure_reference_db`` set.
+Configuration, from the environment (polycomb's own settings are not used):
+
+- ``REFERENCE_DB_URI``: the LanceDB URI holding the tables, e.g.
+  ``s3://<bucket>/<path>`` or a local directory.
+- ``REFERENCE_DB_STORAGE_OPTIONS``: optional JSON object-store options, such as
+  read-only R2 credentials: ``{"aws_access_key_id": ..., "aws_secret_access_key":
+  ..., "aws_endpoint": "https://<account>.r2.cloudflarestorage.com",
+  "aws_region": "auto"}``.
 
 Option callers can pass to either tool: ``snapshot``, the name of a build to
 pin to (e.g. ``"ensembl-116_uniprot-2026_04"``). Default: the latest build.
@@ -22,12 +27,15 @@ a synonym, 0.7 when several targets tie for best (each is listed in
 
 from __future__ import annotations
 
+import functools
+import json
+import os
 import re
 from collections import defaultdict
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from polycomb.metadata_table import get_reference_db
+import lancedb
 from polycomb.resolvers.backends import Backend, get_builtin
 from polycomb.types import (
     GeneResolution,
@@ -100,8 +108,30 @@ def _sql_string(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
 
+URI_VAR = "REFERENCE_DB_URI"
+STORAGE_OPTIONS_VAR = "REFERENCE_DB_STORAGE_OPTIONS"
+
+
+@functools.cache
+def _connect(uri: str, storage_options: str | None) -> lancedb.DBConnection:
+    options = json.loads(storage_options) if storage_options else None
+    return lancedb.connect(uri, storage_options=options)
+
+
+def _db() -> lancedb.DBConnection:
+    """The reference tables' database, from the environment."""
+    uri = os.environ.get(URI_VAR)
+    if not uri:
+        raise RuntimeError(
+            f"Set {URI_VAR} (and {STORAGE_OPTIONS_VAR} for object storage) to "
+            "use the metadata-servers gene and protein backends"
+        )
+    # Keyed on the values, so changing the environment opens a new connection.
+    return _connect(uri, os.environ.get(STORAGE_OPTIONS_VAR) or None)
+
+
 def _open(name: str, snapshot: str | None):
-    table = get_reference_db().open_table(name)
+    table = _db().open_table(name)
     if snapshot is not None:
         table.checkout(snapshot)
     return table

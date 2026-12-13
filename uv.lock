@@ -1438,6 +1438,7 @@ requires-dist = [
     { name = "polars", marker = "extra == 'reference-tables'", specifier = ">=1.38" },
     { name = "polycomb", marker = "extra == 'polycomb'", editable = "../homeobox/packages/polycomb" },
     { name = "pyarrow", marker = "extra == 'reference-tables'", specifier = ">=23" },
+    { name = "requests", marker = "extra == 'polycomb'" },
     { name = "requests", marker = "extra == 'reference-tables'" },
 ]
 provides-extras = ["reference-tables", "polycomb"]
