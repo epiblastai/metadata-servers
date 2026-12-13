@@ -154,3 +154,65 @@ number of hits. Unmapped, invalid and unliftable guides are unresolved, with
 
 Tests: `uv sync --extra polycomb && uv run pytest`; add `BOWTIE_LIVE=1` with a
 proxy token to call the deployed endpoint.
+
+## Gene and protein reference tables
+
+LanceDB tables that resolve human and mouse gene and protein names offline, in
+place of `gget.search` and `gget.info`: exact, case-insensitive matches on
+Ensembl gene IDs, symbols and synonyms, and on UniProt accessions, protein
+names and gene names. A build reads a few small tables of the Ensembl core
+database dumps (no MySQL server) and the reviewed (Swiss-Prot) UniProt entries,
+takes about 30 seconds and writes about 70 MB.
+
+| Table | One row per | From |
+|---|---|---|
+| `ensembl_gene_aliases` | organism, alias, Ensembl gene | Ensembl core: gene stable IDs, display symbols, their synonyms, NCBI gene IDs, chromosome, whether the gene is on the primary assembly |
+| `uniprot_protein_aliases` | organism, alias, UniProt accession | UniProt: accession, recommended, alternative and short names, gene names and synonyms. Ensembl: the gene, transcript and protein IDs it maps to the accession |
+| `uniprot_proteins` | UniProt accession | UniProt: names and sequence |
+
+Each build is a snapshot named after its sources, such as
+`ensembl-116_uniprot-2026_04`. Every table's schema metadata records the
+snapshot and its source databases, and every table's version from that build
+is tagged with the name, so older snapshots stay readable.
+
+```bash
+# Build into a local directory (or any LanceDB URI)
+uv run --extra reference-tables python -m metadata_servers.reference_tables.build --db ./reference_db
+
+# Build on Modal into R2, skipped if R2 already holds the latest snapshot
+uv run modal run -m metadata_servers.reference_tables.app [--force]
+
+# Deploy the weekly check (Mondays 06:00 UTC)
+uv run modal deploy -m metadata_servers.reference_tables.app
+```
+
+The Modal app needs a secret named `reference-tables-r2` holding the write
+location and credentials:
+
+```bash
+uv run modal secret create reference-tables-r2 \
+    REFERENCE_DB_URI=s3://<bucket>/<path> \
+    REFERENCE_DB_STORAGE_OPTIONS='{"aws_access_key_id": "...", "aws_secret_access_key": "...", "aws_endpoint": "https://<account>.r2.cloudflarestorage.com", "aws_region": "auto"}'
+```
+
+### polycomb backends
+
+Installing this package with the `polycomb` extra registers backends for
+`resolve_genes` and `resolve_proteins`. They read the tables from polycomb's
+reference DB, so point `polycomb setup` at the same URI, with read-only keys:
+
+```bash
+polycomb setup --db-path s3://<bucket>/<path> --storage-options-json '{...}'
+```
+
+Other organisms go to polycomb's built-in backends. Pass
+`snapshot="ensembl-116_uniprot-2026_04"` to pin a resolution to one build.
+
+Among an input's matches, an ID, symbol, accession, recommended protein name or
+primary gene name outranks a synonym, alternative or short name. Copies of a
+gene on alternate haplotypes and patches give way to its primary assembly copy,
+then protein-coding genes and better-annotated UniProt entries come first.
+Confidence is 1.0 for a single best match by primary name, 0.9 for a single
+best match by synonym, and 0.7 when several targets tie, the others listed in
+`alternatives`. Versioned Ensembl IDs (`ENSG00000141510.17`) and UniProt
+isoforms (`P04637-2`) resolve to the base ID.
